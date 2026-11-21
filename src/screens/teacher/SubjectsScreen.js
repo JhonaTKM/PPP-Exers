@@ -7,37 +7,35 @@ import {
   TouchableOpacity,
   SafeAreaView,
   StatusBar,
-  Platform,
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
 
-export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubjects = [] }) {
+function progressColor(st) {
+  if (st.total === 0 || st.submitted === 0) return '#fc3d39';
+  if (st.submitted < st.total) return '#ffd166';
+  return '#06d6a0';
+}
+
+export default function SubjectsScreen({ onBack, onCreateNewSubject }) {
   const [subView, setSubView] = useState('list'); // 'list' | 'detail' | 'topic'
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState(null);
 
-  // Default directory items
-  const [subjects, setSubjects] = useState(
-    initialSubjects.length > 0
-      ? initialSubjects
-      : [
-          { id: 1, name: 'GEOMETRIA', color: '#fc3d39', instructor: 'Rosa Elena', seccion: 'A', aula: 'A-201' },
-          { id: 2, name: 'ARITMETICA', color: '#ffd166', instructor: 'Luis Lopez', seccion: 'C', aula: 'B-103' },
-          { id: 3, name: 'ALGEBRA', color: '#7209b7', instructor: 'Daniel Lorenzo', seccion: 'B', aula: 'A-102' },
-        ]
+  const subjects = useApi(() => api.listSubjects(), [], []);
+  const topics = useApi(
+    selectedSubject ? () => api.subjectTopics(selectedSubject.id) : null,
+    [selectedSubject?.id],
+    []
   );
-
-  const topics = [
-    { id: 101, name: 'Funciones Lineales', color: '#7209b7' },
-    { id: 102, name: 'Ecuaciones Cuadráticas', color: '#ffd166' },
-  ];
-
-  const students = [
-    { id: 201, name: 'Ricardo Aldair Calderon Flores', statusColor: '#7209b7' },
-    { id: 202, name: 'Esther Elena Lopez Aldave', statusColor: '#fc3d39' },
-    { id: 203, name: 'Jhon Frank Infante Ramos', statusColor: '#ffd166' },
-  ];
+  const students = useApi(
+    selectedSubject && selectedTopic ? () => api.topicStudents(selectedSubject.id, selectedTopic.name) : null,
+    [selectedSubject?.id, selectedTopic?.name],
+    []
+  );
 
   const handleSubjectSelect = (sub) => {
     setSelectedSubject(sub);
@@ -51,15 +49,17 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
 
   const handleBackAction = () => {
     if (subView === 'topic') {
+      setSelectedTopic(null);
       setSubView('detail');
     } else if (subView === 'detail') {
+      setSelectedSubject(null);
       setSubView('list');
+      subjects.reload({ silent: true });
     } else {
       onBack();
     }
   };
 
-  // Render directory view (CELAR 7)
   const renderList = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -67,22 +67,33 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
         <Text style={styles.titleText}>Materias</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {subjects.map((sub) => (
-          <TouchableOpacity
-            key={sub.id || sub.name}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleSubjectSelect(sub)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listFileIcon} />
-              <Text style={styles.listItemText}>{sub.name}</Text>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: sub.color || '#7209b7' }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <StateView
+        loading={subjects.loading}
+        error={subjects.error}
+        empty={subjects.data.length === 0}
+        emptyText="Aún no tienes materias. Presiona CREAR para registrar la primera."
+        onRetry={subjects.reload}
+      />
+      {!subjects.loading && !subjects.error && (
+        <View style={styles.listContainer}>
+          {subjects.data.map((sub) => (
+            <TouchableOpacity
+              key={sub.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleSubjectSelect(sub)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="file-text" size={20} color="#8d99ae" style={styles.listFileIcon} />
+                <Text style={styles.listItemText}>
+                  {sub.name} <Text style={styles.listItemMeta}>· Secc. {sub.section}</Text>
+                </Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: sub.color || '#7209b7' }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -95,7 +106,6 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
     </View>
   );
 
-  // Render subject details view (CELAR 18)
   const renderDetail = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -105,41 +115,54 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
       </View>
 
       <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Turno</Text>
-        <Text style={styles.detailBoxText}>Mañana</Text>
+        <Text style={styles.inputLabel}>Sección / Aula</Text>
+        <Text style={styles.detailBoxText}>
+          Sección {selectedSubject?.section} · Aula {selectedSubject?.classroom}
+        </Text>
       </View>
 
       <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Horario</Text>
-        <Text style={styles.detailBoxText}>Lu-Mi 08:00 - 10:00 (Aula {selectedSubject?.aula || 'A-102'})</Text>
+        <Text style={styles.inputLabel}>Alumnos inscritos</Text>
+        <Text style={styles.detailBoxText}>
+          {selectedSubject?.enrolled} de {selectedSubject?.capacity} vacantes
+        </Text>
       </View>
 
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Descripción</Text>
-        <Text style={styles.detailBoxTextArea}>
-          Clases enfocadas al desarrollo analítico de problemas del área de {selectedSubject?.name || 'materia'}, reforzando agilidad de patrones e inducción lógica.
-        </Text>
+        <Text style={styles.detailBoxTextArea}>{selectedSubject?.description}</Text>
       </View>
 
       <View style={styles.divider} />
 
       <Text style={styles.sectionSubtitle}>Temas Registrados</Text>
-      <View style={styles.listContainer}>
-        {topics.map((topic) => (
-          <TouchableOpacity
-            key={topic.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleTopicSelect(topic)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listFileIcon} />
-              <Text style={styles.listItemText}>{topic.name}</Text>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: selectedSubject?.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <StateView
+        loading={topics.loading}
+        error={topics.error}
+        empty={topics.data.length === 0}
+        emptyText="Todavía no hay ejercicios en esta materia. Los temas aparecen al publicar ejercicios."
+        onRetry={topics.reload}
+      />
+      {!topics.loading && !topics.error && (
+        <View style={styles.listContainer}>
+          {topics.data.map((topic) => (
+            <TouchableOpacity
+              key={topic.name}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleTopicSelect(topic)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="file-text" size={20} color="#8d99ae" style={styles.listFileIcon} />
+                <Text style={styles.listItemText}>
+                  {topic.name} <Text style={styles.listItemMeta}>· {topic.exercises} ej.</Text>
+                </Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: selectedSubject?.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -149,7 +172,6 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
     </View>
   );
 
-  // Render topic details view (CELAR 19)
   const renderTopic = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -159,17 +181,33 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
       </View>
 
       <Text style={styles.sectionSubtitle}>Alumnos en el Tema</Text>
-      <View style={styles.listContainer}>
-        {students.map((student) => (
-          <View key={student.id} style={styles.listItemStatic}>
-            <View style={styles.listItemLeft}>
-              <Feather name="user" size={18} color="#8d99ae" style={styles.listFileIcon} />
-              <Text style={styles.listItemStaticText}>{student.name}</Text>
+      <StateView
+        loading={students.loading}
+        error={students.error}
+        empty={students.data.length === 0}
+        emptyText="No hay alumnos inscritos en esta materia."
+        onRetry={students.reload}
+      />
+      {!students.loading && !students.error && (
+        <View style={styles.listContainer}>
+          {students.data.map((student) => (
+            <View key={student.id} style={styles.listItemStatic}>
+              <View style={styles.listItemLeft}>
+                <Feather name="user" size={18} color="#8d99ae" style={styles.listFileIcon} />
+                <Text style={styles.listItemStaticText}>
+                  {student.name}
+                  {'\n'}
+                  <Text style={styles.listItemMeta}>
+                    Entregó {student.submitted}/{student.total}
+                    {student.avgScore != null ? ` · Promedio ${student.avgScore.toFixed(1)}/20` : ''}
+                  </Text>
+                </Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: progressColor(student) }]} />
             </View>
-            <View style={[styles.statusDot, { backgroundColor: selectedSubject?.color || '#00e5ff' }]} />
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -184,10 +222,8 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
       <StatusBar barStyle="light-content" backgroundColor="#2835FF" />
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Common header */}
           <TeacherHeader />
 
-          {/* Sub-view switcher */}
           {subView === 'list' && renderList()}
           {subView === 'detail' && renderDetail()}
           {subView === 'topic' && renderTopic()}
@@ -198,6 +234,11 @@ export default function SubjectsScreen({ onBack, onCreateNewSubject, initialSubj
 }
 
 const styles = StyleSheet.create({
+  listItemMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8d99ae',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#2835FF',

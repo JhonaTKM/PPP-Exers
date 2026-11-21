@@ -5,78 +5,87 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Alert,
   SafeAreaView,
   StatusBar,
   Platform,
 } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 import StudentHeader from '../../components/StudentHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function SolveExerciseScreen({ onBack }) {
   const [solveView, setSolveView] = useState('list'); // 'list' | 'solver'
-  const [selectedSubject, setSelectedSubject] = useState(null);
-  
+  const [selectedExercise, setSelectedExercise] = useState(null);
+
   const [selectedOption, setSelectedOption] = useState(null);
-  const [isUploaded, setIsUploaded] = useState(false);
+  const [uploadedFile, setUploadedFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const subjects = [
-    { id: 1, name: 'GEOMETRIA', subtitle: 'Geometría Descriptiva', color: '#fc3d39', question: 'Hallar las proyecciones principales de un prisma recto apoyado en su base cuadrangular en el plano horizontal.' },
-    { id: 2, name: 'ALGEBRA', subtitle: 'Funciones Lineales', color: '#7209b7', question: 'Determinar y graficar el dominio, rango y la recta de la función lineal f(x) = -2x + 4.' },
-  ];
+  const exercises = useApi(() => api.pendingExercises(), [], []);
 
-  const options = [
-    { id: 1, text: 'Dom: R, Rango: R, Puntos de intersección: (0, 4) y (2, 0)' },
-    { id: 2, text: 'Dom: R+, Rango: R+, Puntos de intersección: (0, 2) y (4, 0)' },
-    { id: 3, text: 'Dom: [0, 4], Rango: [0, 2], Puntos de intersección: (2, 4)' },
-    { id: 4, text: 'Dom: R, Rango: R, Pendiente m = +2 (Creciente), intersección: (0, 0)' },
-  ];
-
-  const handleSubjectSelect = (sub) => {
-    setSelectedSubject(sub);
+  const handleExerciseSelect = (ex) => {
+    setSelectedExercise(ex);
     setSelectedOption(null);
-    setIsUploaded(false);
+    setUploadedFile(null);
     setSolveView('solver');
   };
 
-  const handleUploadSolution = () => {
-    Alert.alert(
-      'Subir Solución',
-      'Selecciona tu archivo de resolución desde la galería o archivos:',
-      [
-        { text: 'Tomar Foto' },
-        { text: 'Cargar de Galería', onPress: () => {
-            setIsUploaded(true);
-            Alert.alert('¡Carga Exitosa!', 'Archivo "grafica_funciones_lineales.png" adjuntado exitosamente a tu solución.');
-          }
-        },
-        { text: 'Cancelar', style: 'cancel' }
-      ]
-    );
+  const handleUploadSolution = async () => {
+    if (uploading) return;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/*', 'application/pdf'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.length) return;
+
+      const asset = result.assets[0];
+      if (asset.size && asset.size > 10 * 1024 * 1024) {
+        showAlert('Archivo muy grande', 'El archivo no puede superar los 10 MB.');
+        return;
+      }
+      setUploading(true);
+      const { path } = await api.uploadFile(asset);
+      setUploadedFile({ name: asset.name, path });
+      showAlert('¡Carga Exitosa!', `Archivo "${asset.name}" adjuntado exitosamente a tu solución.`);
+    } catch (e) {
+      showError(e, 'No se pudo subir el archivo');
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const handleSubmitExercise = () => {
+  const handleSubmitExercise = async () => {
     if (!selectedOption) {
-      Alert.alert('Opción sin marcar', 'Por favor selecciona la opción que consideres correcta antes de enviar.');
+      showAlert('Opción sin marcar', 'Por favor selecciona la opción que consideres correcta antes de enviar.');
       return;
     }
 
-    if (!isUploaded) {
-      Alert.alert('Falta comprobante', 'Por favor sube tu desarrollo matemático presionando en "Subir Solución" para respaldar tu respuesta.');
+    if (!uploadedFile) {
+      showAlert('Falta comprobante', 'Por favor sube tu desarrollo matemático presionando en "Subir Solución" para respaldar tu respuesta.');
       return;
     }
 
     setLoading(true);
-
-    setTimeout(() => {
+    try {
+      await api.submitExercise(selectedExercise.id, {
+        selectedOption,
+        filePath: uploadedFile.path,
+      });
+      showAlert('¡Ejercicio Enviado!', 'Tu solución ha sido enviada exitosamente para la revisión del profesor.');
+      setSolveView('list');
+      exercises.reload({ silent: true });
+    } catch (e) {
+      showError(e, 'No se pudo enviar tu solución');
+    } finally {
       setLoading(false);
-      Alert.alert(
-        '¡Ejercicio Enviado!',
-        'Tu solución ha sido enviada exitosamente para la revisión del profesor.',
-        [{ text: 'Entendido', onPress: () => setSolveView('list') }]
-      );
-    }, 1200);
+    }
   };
 
   const handleBackAction = () => {
@@ -95,25 +104,34 @@ export default function SolveExerciseScreen({ onBack }) {
         <Text style={styles.titleText}>Resolver Ejercicio</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {subjects.map((sub) => (
-          <TouchableOpacity
-            key={sub.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleSubjectSelect(sub)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemSubjectText}>{sub.name}</Text>
-                <Text style={styles.itemSubtitleText}>{sub.subtitle}</Text>
+      <StateView
+        loading={exercises.loading}
+        error={exercises.error}
+        empty={exercises.data.length === 0}
+        emptyText="¡Estás al día! No tienes ejercicios pendientes. Únete a materias para recibir nuevos ejercicios."
+        onRetry={exercises.reload}
+      />
+      {!exercises.loading && !exercises.error && (
+        <View style={styles.listContainer}>
+          {exercises.data.map((ex) => (
+            <TouchableOpacity
+              key={ex.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleExerciseSelect(ex)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemSubjectText}>{ex.subject.name}</Text>
+                  <Text style={styles.itemSubtitleText}>{ex.topic}</Text>
+                </View>
               </View>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: sub.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+              <View style={[styles.statusDot, { backgroundColor: ex.subject.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -130,42 +148,45 @@ export default function SolveExerciseScreen({ onBack }) {
       <View style={styles.titleRow}>
         <Feather name="file-text" size={24} color="#1a1a2e" style={styles.titleIcon} />
         <View style={styles.headerInfoCol}>
-          <Text style={styles.headerSubjectTitle}>{selectedSubject?.name}</Text>
-          <Text style={styles.headerSubjectSub}>{selectedSubject?.subtitle}</Text>
+          <Text style={styles.headerSubjectTitle}>{selectedExercise?.subject.name}</Text>
+          <Text style={styles.headerSubjectSub}>{selectedExercise?.topic}</Text>
         </View>
-        <View style={[styles.statusDotHeader, { backgroundColor: selectedSubject?.color }]} />
+        <View style={[styles.statusDotHeader, { backgroundColor: selectedExercise?.subject.color }]} />
       </View>
 
       {/* Pregunta Box */}
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Pregunta</Text>
-        <Text style={styles.questionBox}>{selectedSubject?.question}</Text>
+        <Text style={styles.questionBox}>{selectedExercise?.question}</Text>
       </View>
 
       {/* Multiple choice options */}
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Respuesta</Text>
-        {options.map((opt) => (
+        {(selectedExercise?.options || []).map((text, idx) => {
+          const optId = idx + 1;
+          return (
           <TouchableOpacity
-            key={opt.id}
+            key={optId}
             activeOpacity={0.9}
             style={[
               styles.optionRow,
-              selectedOption === opt.id && styles.selectedOptionRow
+              selectedOption === optId && styles.selectedOptionRow
             ]}
-            onPress={() => setSelectedOption(opt.id)}
+            onPress={() => setSelectedOption(optId)}
           >
-            <Text style={styles.optionIndex}>{opt.id}.</Text>
-            <Text style={styles.optionText}>{opt.text}</Text>
+            <Text style={styles.optionIndex}>{optId}.</Text>
+            <Text style={styles.optionText}>{text}</Text>
             <View style={styles.checkboxWrapper}>
               <MaterialCommunityIcons
-                name={selectedOption === opt.id ? 'check-circle' : 'circle-outline'}
+                name={selectedOption === optId ? 'check-circle' : 'circle-outline'}
                 size={22}
-                color={selectedOption === opt.id ? '#06d6a0' : '#2835FF'}
+                color={selectedOption === optId ? '#06d6a0' : '#2835FF'}
               />
             </View>
           </TouchableOpacity>
-        ))}
+          );
+        })}
       </View>
 
       {/* Subir Solución Button */}
@@ -173,18 +194,18 @@ export default function SolveExerciseScreen({ onBack }) {
         <TouchableOpacity
           style={[
             styles.btnSubirSolucion,
-            isUploaded && styles.btnSubirSolucionDone
+            uploadedFile && styles.btnSubirSolucionDone
           ]}
           onPress={handleUploadSolution}
         >
           <Feather
-            name={isUploaded ? 'check' : 'upload'}
+            name={uploadedFile ? 'check' : 'upload'}
             size={16}
             color="#ffffff"
             style={styles.attachmentIcon}
           />
           <Text style={styles.btnSubirText}>
-            {isUploaded ? 'SOLUCIÓN SUBIDA' : 'SUBIR SOLUCION'}
+            {uploading ? 'SUBIENDO...' : uploadedFile ? 'SOLUCIÓN SUBIDA' : 'SUBIR SOLUCIÓN'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -199,7 +220,7 @@ export default function SolveExerciseScreen({ onBack }) {
           onPress={handleSubmitExercise}
           disabled={loading}
         >
-          <Text style={styles.btnText}>ENVIAR</Text>
+          <Text style={styles.btnText}>{loading ? 'ENVIANDO...' : 'ENVIAR'}</Text>
         </TouchableOpacity>
       </View>
     </View>

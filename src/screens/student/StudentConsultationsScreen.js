@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,123 +8,100 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import StudentHeader from '../../components/StudentHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showAlert, showError } from '../../utils/alert';
+
+const POLL_MS = 5000;
 
 export default function StudentConsultationsScreen({ onBack }) {
   const [consultView, setConsultView] = useState('list'); // 'list' | 'create' | 'chat'
-  
-  const [materia, setMateria] = useState('');
+
+  const [materia, setMateria] = useState(null);
   const [tema, setTema] = useState('');
-  const [profesor, setProfesor] = useState('');
   const [consulta, setConsulta] = useState('');
-  
+  const [creating, setCreating] = useState(false);
+
+  const [selectedId, setSelectedId] = useState(null);
   const [chatInput, setChatInput] = useState('');
+  const [sending, setSending] = useState(false);
   const scrollViewRef = useRef();
 
-  // My Consultations List (CELAR 26)
-  const [myInquiries, setMyInquiries] = useState([
-    { id: 1, subject: 'GEOMETRIA', professor: 'Frank Infante Ramos', color: '#fc3d39', topic: 'Ángulos Complementarios', message: 'Duda con la suma de adyacentes.' },
-    { id: 2, subject: 'ARITMETICA', professor: 'Rosa Elena Aldave', color: '#ffd166', topic: 'MCD', message: 'Consulta de división euclidiana.' },
-    { id: 3, subject: 'ALGEBRA', professor: 'Daniel Lorenzo Ramos', color: '#7209b7', topic: 'Funciones Lineales', message: 'Hola profesor. Tengo una duda de cómo determinar la pendiente de la recta cuando pasa por el origen y el segundo cuadrante. ¿Se vuelve negativa?' },
-  ]);
+  const inquiries = useApi(() => api.listConsultations(), [], []);
+  const subjects = useApi(consultView === 'create' ? () => api.listSubjects() : null, [consultView === 'create'], []);
+  const thread = useApi(selectedId ? () => api.getConsultation(selectedId) : null, [selectedId]);
+  const info = thread.data?.consultation;
+  const messages = thread.data?.messages || [];
 
-  // Chat messages for selected consultation (CELAR 29)
-  const [chatHistory, setChatHistory] = useState([
-    { id: 1, sender: 'student', text: 'Hola profesor. Tengo una duda de cómo determinar la pendiente de la recta cuando pasa por el origen y el segundo cuadrante. ¿Se vuelve negativa?' },
-    { id: 2, sender: 'teacher', text: 'Hola Thais. Cuando la recta pasa por el origen (0,0) y el segundo cuadrante, el ángulo de inclinación con el eje x positivo es obtuso (mayor a 90°), por lo tanto su tangente es negativa y m < 0.' },
-  ]);
+  useEffect(() => {
+    if (consultView !== 'chat' || !selectedId) return undefined;
+    const t = setInterval(() => thread.reload({ silent: true }), POLL_MS);
+    return () => clearInterval(t);
+  }, [consultView, selectedId, thread.reload]);
+
+  useEffect(() => {
+    if (consultView === 'chat') {
+      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+    }
+  }, [consultView, messages.length]);
 
   const handleInquirySelect = (item) => {
-    setChatHistory([
-      { id: 1, sender: 'student', text: item.message },
-      { id: 2, sender: 'teacher', text: `Hola Thais. Con gusto te asesoro sobre tu duda de ${item.topic}. ¿En qué paso te encuentras estancada?` }
-    ]);
+    setSelectedId(item.id);
     setConsultView('chat');
   };
 
-  const handleCreateInquiry = () => {
-    if (!materia.trim() || !tema.trim() || !profesor.trim() || !consulta.trim()) {
-      Alert.alert('Campos vacíos', 'Por favor completa todos los campos del formulario.');
+  const handleCreateInquiry = async () => {
+    if (!materia || !tema.trim() || !consulta.trim()) {
+      showAlert('Campos vacíos', 'Por favor elige la materia y completa el tema y la consulta.');
       return;
     }
 
-    Alert.alert(
-      '¡Consulta Enviada!',
-      'Tu consulta ha sido enviada exitosamente al profesor ' + profesor + '.',
-      [
-        {
-          text: 'Aceptar',
-          onPress: () => {
-            const newInquiry = {
-              id: myInquiries.length + 1,
-              subject: materia.toUpperCase(),
-              professor: profesor,
-              color: '#06d6a0', // green status dot
-              topic: tema,
-              message: consulta,
-            };
-            setMyInquiries(prev => [newInquiry, ...prev]);
-            
-            // Clear inputs
-            setMateria('');
-            setTema('');
-            setProfesor('');
-            setConsulta('');
-            
-            setConsultView('list');
-          }
-        }
-      ]
-    );
+    setCreating(true);
+    try {
+      await api.createConsultation({ subjectId: materia.id, topic: tema.trim(), message: consulta.trim() });
+      showAlert('¡Consulta Enviada!', 'Tu consulta ha sido enviada exitosamente al profesor ' + materia.teacherName + '.');
+      setMateria(null);
+      setTema('');
+      setConsulta('');
+      setConsultView('list');
+      inquiries.reload({ silent: true });
+    } catch (e) {
+      showError(e, 'No se pudo enviar la consulta');
+    } finally {
+      setCreating(false);
+    }
   };
 
-  const handleSendChatMessage = () => {
-    if (!chatInput.trim()) return;
-
-    const newMsg = {
-      id: chatHistory.length + 1,
-      sender: 'student',
-      text: chatInput,
-    };
-    setChatHistory(prev => [...prev, newMsg]);
-    setChatInput('');
-
-    // Mock teacher auto-reply after short delay
-    setTimeout(() => {
-      const teacherReply = {
-        id: chatHistory.length + 2,
-        sender: 'teacher',
-        text: '¡Entendido! Déjame revisar tus planteamientos para guiarte mejor.',
-      };
-      setChatHistory(prev => [...prev, teacherReply]);
-      
-      setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    }, 1500);
-
-    // Auto-scroll
-    setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+  const handleSendChatMessage = async () => {
+    if (!chatInput.trim() || sending) return;
+    setSending(true);
+    try {
+      await api.sendMessage(selectedId, chatInput.trim());
+      setChatInput('');
+      await thread.reload({ silent: true });
+    } catch (e) {
+      showError(e, 'No se pudo enviar el mensaje');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleBackAction = () => {
-    if (consultView === 'chat') {
+    if (consultView === 'chat' || consultView === 'create') {
+      setSelectedId(null);
       setConsultView('list');
-    } else if (consultView === 'create') {
-      setConsultView('list');
+      inquiries.reload({ silent: true });
     } else {
       onBack();
     }
   };
 
-  // Renders inquiries directories (CELAR 26)
   const renderList = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -132,25 +109,36 @@ export default function StudentConsultationsScreen({ onBack }) {
         <Text style={styles.titleText}>Consultas</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {myInquiries.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleInquirySelect(item)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="message-square" size={20} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemSubjectText}>{item.subject}</Text>
-                <Text style={styles.itemProfessorText}>Profesor: {item.professor}</Text>
+      <StateView
+        loading={inquiries.loading}
+        error={inquiries.error}
+        empty={inquiries.data.length === 0}
+        emptyText="Aún no tienes consultas. Presiona NUEVA para escribirle a un profesor."
+        onRetry={inquiries.reload}
+      />
+      {!inquiries.loading && !inquiries.error && (
+        <View style={styles.listContainer}>
+          {inquiries.data.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleInquirySelect(item)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="message-square" size={20} color="#8d99ae" style={styles.listIcon} />
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemSubjectText}>{item.subjectName}</Text>
+                  <Text style={styles.itemProfessorText}>
+                    Profesor: {item.teacherName} · {item.topic}
+                  </Text>
+                </View>
               </View>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: item.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+              <View style={[styles.statusDot, { backgroundColor: item.messages > 1 ? '#06d6a0' : item.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -163,7 +151,6 @@ export default function StudentConsultationsScreen({ onBack }) {
     </View>
   );
 
-  // Renders create inquiry form (CELAR 14)
   const renderCreateForm = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -173,13 +160,27 @@ export default function StudentConsultationsScreen({ onBack }) {
 
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Materia</Text>
-        <TextInput
-          style={styles.textInput}
-          placeholder="Escribe la materia..."
-          placeholderTextColor="#a0aab8"
-          value={materia}
-          onChangeText={setMateria}
+        <StateView
+          loading={subjects.loading}
+          error={subjects.error}
+          empty={subjects.data.length === 0}
+          emptyText="Únete a una materia para poder hacer consultas."
+          onRetry={subjects.reload}
         />
+        <View style={styles.chipsRow}>
+          {subjects.data.map((sub) => {
+            const active = materia?.id === sub.id;
+            return (
+              <TouchableOpacity
+                key={sub.id}
+                style={[styles.chip, active && { backgroundColor: sub.color, borderColor: sub.color }]}
+                onPress={() => setMateria(sub)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{sub.name}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       <View style={styles.formGroup}>
@@ -195,13 +196,9 @@ export default function StudentConsultationsScreen({ onBack }) {
 
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Profesor</Text>
-        <TextInput
-          style={styles.textInput}
-          placeholder="Nombre del profesor..."
-          placeholderTextColor="#a0aab8"
-          value={profesor}
-          onChangeText={setProfesor}
-        />
+        <Text style={[styles.textInput, !materia && styles.placeholderText]}>
+          {materia ? materia.teacherName : 'Se completa al elegir la materia'}
+        </Text>
       </View>
 
       <View style={styles.formGroup}>
@@ -216,9 +213,6 @@ export default function StudentConsultationsScreen({ onBack }) {
             value={consulta}
             onChangeText={setConsulta}
           />
-          <TouchableOpacity style={styles.attachmentIcon}>
-            <Feather name="image" size={18} color="#2835FF" />
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -226,35 +220,36 @@ export default function StudentConsultationsScreen({ onBack }) {
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
           <Text style={styles.btnText}>VOLVER</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btnEnviar} onPress={handleCreateInquiry}>
-          <Text style={styles.btnText}>ENVIAR</Text>
+        <TouchableOpacity style={styles.btnEnviar} onPress={handleCreateInquiry} disabled={creating}>
+          <Text style={styles.btnText}>{creating ? 'ENVIANDO...' : 'ENVIAR'}</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 
-  // Renders live conversation thread bubbles (CELAR 29)
   const renderChat = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
         <Feather name="message-square" size={24} color="#1a1a2e" style={styles.titleIcon} />
-        <Text style={styles.titleText}>ALGEBRA</Text>
-        <View style={styles.statusDotHeader} />
+        <Text style={styles.titleText}>{info?.subjectName}</Text>
+        <View style={[styles.statusDotHeader, info && { backgroundColor: info.color }]} />
       </View>
 
-      <View style={styles.teacherDetailsBox}>
-        <Text style={styles.teacherDetailsText}>Profesor: Daniel David Lorenzo Ramos</Text>
-        <Text style={styles.teacherDetailsSub}>Tema: Funciones Lineales</Text>
-      </View>
+      {info && (
+        <View style={styles.teacherDetailsBox}>
+          <Text style={styles.teacherDetailsText}>Profesor: {info.teacherName}</Text>
+          <Text style={styles.teacherDetailsSub}>Tema: {info.topic}</Text>
+        </View>
+      )}
 
-      {/* Chat scroll feed */}
+      <StateView loading={thread.loading} error={thread.error} onRetry={thread.reload} />
       <ScrollView
         ref={scrollViewRef}
         style={styles.chatScroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.chatScrollContent}
       >
-        {chatHistory.map((msg) => (
+        {messages.map((msg) => (
           <View
             key={msg.id}
             style={[
@@ -276,7 +271,6 @@ export default function StudentConsultationsScreen({ onBack }) {
         ))}
       </ScrollView>
 
-      {/* Direct inline input bar */}
       <View style={styles.chatInputBar}>
         <TextInput
           style={styles.chatInputField}
@@ -286,17 +280,14 @@ export default function StudentConsultationsScreen({ onBack }) {
           onChangeText={setChatInput}
           onSubmitEditing={handleSendChatMessage}
         />
-        <TouchableOpacity style={styles.attachmentIconInChat}>
-          <Feather name="image" size={16} color="#8d99ae" />
-        </TouchableOpacity>
       </View>
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
           <Text style={styles.btnText}>VOLVER</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendChatMessage}>
-          <Text style={styles.btnText}>ENVIAR</Text>
+        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendChatMessage} disabled={sending}>
+          <Text style={styles.btnText}>{sending ? 'ENVIANDO...' : 'ENVIAR'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -310,10 +301,8 @@ export default function StudentConsultationsScreen({ onBack }) {
         style={styles.container}
       >
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
           <StudentHeader />
 
-          {/* Sub-view switcher */}
           {consultView === 'list' && renderList()}
           {consultView === 'create' && renderCreateForm()}
           {consultView === 'chat' && renderChat()}
@@ -324,6 +313,31 @@ export default function StudentConsultationsScreen({ onBack }) {
 }
 
 const styles = StyleSheet.create({
+  chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  chip: {
+    borderWidth: 1.5,
+    borderColor: '#e8ecf4',
+    backgroundColor: '#f4f6fc',
+    borderRadius: 15,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1a1a2e',
+  },
+  chipTextActive: {
+    color: '#ffffff',
+  },
+  placeholderText: {
+    color: '#a0aab8',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#2835FF',

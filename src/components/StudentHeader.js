@@ -1,17 +1,19 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { fullName, useAuth } from '../context/AuthContext';
 
 export default function StudentHeader() {
+  const { user } = useAuth();
   return (
     <View style={styles.headerContainer}>
       <View style={styles.leftCol}>
         {/* Rounded Profile Avatar Circle */}
         <View style={styles.avatarContainer}>
-          <MaterialCommunityIcons name="face-woman" size={32} color="#2835FF" />
+          <MaterialCommunityIcons name="account-school" size={32} color="#2835FF" />
         </View>
         <View style={styles.infoCol}>
-          <Text style={styles.nameText}>Thais Catalina Cabello Carrera</Text>
+          <Text style={styles.nameText} numberOfLines={1}>{fullName(user)}</Text>
           <View style={styles.roleRow}>
             <View style={styles.dot} />
             <Text style={styles.roleText}>ALUMNO</Text>

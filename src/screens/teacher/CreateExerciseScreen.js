@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  Alert,
   TextInput,
   TouchableOpacity,
   SafeAreaView,
@@ -14,13 +13,16 @@ import {
 } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function CreateExerciseScreen({ onBack }) {
-  const [materia, setMateria] = useState('');
+  const [materia, setMateria] = useState(null);
   const [tema, setTema] = useState('');
   const [pregunta, setPregunta] = useState('');
-  
-  // 4 mock answer choices
+
   const [answers, setAnswers] = useState([
     { id: 1, text: '' },
     { id: 2, text: '' },
@@ -30,32 +32,43 @@ export default function CreateExerciseScreen({ onBack }) {
   const [correctAnswerId, setCorrectAnswerId] = useState(1);
   const [loading, setLoading] = useState(false);
 
+  const subjects = useApi(() => api.listSubjects(), [], []);
+
   const handleTextChange = (id, text) => {
     setAnswers(prev => prev.map(ans => ans.id === id ? { ...ans, text } : ans));
   };
 
-  const handlePublish = () => {
-    if (!materia.trim() || !tema.trim() || !pregunta.trim()) {
-      Alert.alert('Campos incompletos', 'Por favor completa la materia, el tema y la pregunta.');
+  const handlePublish = async () => {
+    if (!materia || !tema.trim() || !pregunta.trim()) {
+      showAlert('Campos incompletos', 'Por favor elige la materia y completa el tema y la pregunta.');
       return;
     }
 
     const hasEmptyAnswers = answers.some(ans => !ans.text.trim());
     if (hasEmptyAnswers) {
-      Alert.alert('Respuestas incompletas', 'Por favor llena las 4 opciones de respuestas.');
+      showAlert('Respuestas incompletas', 'Por favor llena las 4 opciones de respuestas.');
       return;
     }
 
     setLoading(true);
-
-    setTimeout(() => {
-      setLoading(false);
-      Alert.alert(
+    try {
+      await api.createExercise({
+        subjectId: materia.id,
+        topic: tema.trim(),
+        question: pregunta.trim(),
+        options: answers.map(a => a.text.trim()),
+        correctOption: correctAnswerId,
+      });
+      showAlert(
         '¡Ejercicio Publicado!',
-        'El ejercicio ha sido agregado exitosamente a la materia de ' + materia + '.',
+        'El ejercicio ha sido agregado exitosamente a la materia de ' + materia.name + '.',
         [{ text: 'Entendido', onPress: onBack }]
       );
-    }, 1200);
+    } catch (e) {
+      showError(e, 'No se pudo publicar el ejercicio');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -82,13 +95,29 @@ export default function CreateExerciseScreen({ onBack }) {
             {/* Form */}
             <View style={styles.formGroup}>
               <Text style={styles.inputLabel}>Materia</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Escribe la materia..."
-                placeholderTextColor="#a0aab8"
-                value={materia}
-                onChangeText={setMateria}
+              <StateView
+                loading={subjects.loading}
+                error={subjects.error}
+                empty={subjects.data.length === 0}
+                emptyText="Primero crea una materia en la sección Materias."
+                onRetry={subjects.reload}
               />
+              <View style={styles.chipsRow}>
+                {subjects.data.map((sub) => {
+                  const active = materia?.id === sub.id;
+                  return (
+                    <TouchableOpacity
+                      key={sub.id}
+                      style={[styles.chip, active && { backgroundColor: sub.color, borderColor: sub.color }]}
+                      onPress={() => setMateria(sub)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {sub.name} · {sub.section}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
             <View style={styles.formGroup}>
@@ -168,7 +197,7 @@ export default function CreateExerciseScreen({ onBack }) {
                 onPress={handlePublish}
                 disabled={loading}
               >
-                <Text style={styles.btnText}>PUBLICAR</Text>
+                <Text style={styles.btnText}>{loading ? 'PUBLICANDO...' : 'PUBLICAR'}</Text>
               </TouchableOpacity>
             </View>
 
@@ -181,6 +210,28 @@ export default function CreateExerciseScreen({ onBack }) {
 }
 
 const styles = StyleSheet.create({
+  chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  chip: {
+    borderWidth: 1.5,
+    borderColor: '#e8ecf4',
+    backgroundColor: '#f4f6fc',
+    borderRadius: 15,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1a1a2e',
+  },
+  chipTextActive: {
+    color: '#ffffff',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#2835FF',

@@ -6,45 +6,31 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Alert,
   SafeAreaView,
   StatusBar,
   Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import StudentHeader from '../../components/StudentHeader';
+import PasswordModal from '../../components/PasswordModal';
+import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function StudentSettingsScreen({ onBack, onLogout }) {
-  const [nombre, setNombre] = useState('Thais Catalina');
-  const [apellido, setApellido] = useState('Cabello Carrera');
-  const [desc, setDesc] = useState('Estudiante de educación secundaria con alto interés en matemáticas.');
-  const [carrera, setCarrera] = useState('Ingeniería de Sistemas');
-  
-  const [loading, setLoading] = useState(false);
+  const { user, updateUser } = useAuth();
+  const [nombre, setNombre] = useState(user?.nombres || '');
+  const [apellido, setApellido] = useState(user?.apellidos || '');
+  const [desc, setDesc] = useState(user?.descripcion || '');
+  const [carrera, setCarrera] = useState(user?.carrera || '');
 
-  const handleChangePassword = () => {
-    Alert.prompt(
-      'Cambiar Contraseña',
-      'Ingresa tu nueva contraseña:',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          onPress: (pass) => {
-            if (pass && pass.length >= 6) {
-              Alert.alert('¡Cambio Exitoso!', 'Tu contraseña ha sido actualizada.');
-            } else {
-              Alert.alert('Error', 'La contraseña debe tener al menos 6 caracteres.');
-            }
-          }
-        }
-      ],
-      'secure-text'
-    );
-  };
+  const [loading, setLoading] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+
+  const handleChangePassword = () => setShowPasswordModal(true);
 
   const handleDeleteAccount = () => {
-    Alert.alert(
+    showAlert(
       '¡Eliminar Cuenta!',
       '¿Estás seguro de que deseas eliminar tu cuenta de estudiante? Esta acción borrará todas tus materias unidas y no se puede deshacer.',
       [
@@ -52,26 +38,36 @@ export default function StudentSettingsScreen({ onBack, onLogout }) {
         {
           text: 'Eliminar Cuenta',
           style: 'destructive',
-          onPress: () => {
-            Alert.alert('Cuenta Eliminada', 'Tu cuenta ha sido eliminada. Regresando al portal de ingreso.');
-            if (onLogout) onLogout();
-          }
-        }
+          onPress: async () => {
+            try {
+              await api.deleteMe();
+              showAlert('Cuenta Eliminada', 'Tu cuenta ha sido eliminada. Regresando al portal de ingreso.');
+              if (onLogout) onLogout();
+            } catch (e) {
+              showError(e, 'No se pudo eliminar la cuenta');
+            }
+          },
+        },
       ]
     );
   };
 
-  const handleSaveSettings = () => {
+  const handleSaveSettings = async () => {
     if (!nombre.trim() || !apellido.trim() || !desc.trim() || !carrera.trim()) {
-      Alert.alert('Campos vacíos', 'Por favor completa todos los campos.');
+      showAlert('Campos vacíos', 'Por favor completa todos los campos.');
       return;
     }
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const updated = await api.updateMe({ nombres: nombre, apellidos: apellido, descripcion: desc, carrera, especialidad: user.especialidad, universidad: user.universidad });
+      updateUser(updated);
+      showAlert('Ajustes Guardados', 'Tu perfil de estudiante ha sido actualizado exitosamente.');
+    } catch (e) {
+      showError(e, 'No se pudieron guardar los ajustes');
+    } finally {
       setLoading(false);
-      Alert.alert('Ajustes Guardados', 'Tu perfil de estudiante ha sido actualizado exitosamente.');
-    }, 1000);
+    }
   };
 
   return (
@@ -166,6 +162,7 @@ export default function StudentSettingsScreen({ onBack, onLogout }) {
 
         </ScrollView>
       </View>
+      <PasswordModal visible={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
     </SafeAreaView>
   );
 }

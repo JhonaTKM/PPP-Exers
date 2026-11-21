@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -11,100 +11,78 @@ import {
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showError } from '../../utils/alert';
+
+const POLL_MS = 5000;
 
 export default function ConsultationsScreen({ onBack }) {
   const [consultView, setConsultView] = useState('list'); // 'list' | 'detail' | 'chat'
+  const [selectedId, setSelectedId] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [chatInput, setChatInput] = useState('');
+  const [sending, setSending] = useState(false);
   const scrollViewRef = useRef();
 
-  const threads = [
-    {
-      id: 1,
-      subject: 'GEOMETRIA',
-      student: 'Frank Roberto Infante Ramos',
-      color: '#fc3d39',
-      topic: 'Ángulos Complementarios',
-      message: 'Profesor, disculpe la molestia, pero en el ejercicio 3 no comprendo si el ángulo adyacente también se considera suplementario en un plano cartesiano. ¿Me ayuda?',
-    },
-    {
-      id: 2,
-      subject: 'ARITMETICA',
-      student: 'Rosa Elena Aldave Ramos',
-      color: '#ffd166',
-      topic: 'Máximo Común Divisor',
-      message: 'Buenas tardes profesor. Tengo una consulta sobre el algoritmo de Euclides para el MCD de números de 4 cifras. ¿Siempre es más rápido que factorizar?',
-    },
-    {
-      id: 3,
-      subject: 'ALGEBRA',
-      student: 'Ricardo Aldair Calderon Flores',
-      color: '#7209b7',
-      topic: 'Funciones Lineales',
-      message: 'Hola profesor. Tengo una duda de cómo determinar la pendiente de la recta cuando pasa por el origen y el segundo cuadrante. ¿Se vuelve negativa?',
-    },
-  ];
+  const threads = useApi(() => api.listConsultations(), [], []);
+  const thread = useApi(selectedId ? () => api.getConsultation(selectedId) : null, [selectedId]);
+  const info = thread.data?.consultation;
+  const messages = thread.data?.messages || [];
 
-  const [selectedThread, setSelectedThread] = useState(null);
+  useEffect(() => {
+    if (consultView !== 'chat' || !selectedId) return undefined;
+    const t = setInterval(() => thread.reload({ silent: true }), POLL_MS);
+    return () => clearInterval(t);
+  }, [consultView, selectedId, thread.reload]);
 
-  // Chat thread messages log for the selected consultation
-  const [chatHistory, setChatHistory] = useState([
-    { id: 1, sender: 'student', text: 'Hola profesor. Tengo una duda de cómo determinar la pendiente de la recta cuando pasa por el origen y el segundo cuadrante. ¿Se vuelve negativa?' },
-  ]);
+  useEffect(() => {
+    if (consultView === 'chat') {
+      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+    }
+  }, [consultView, messages.length]);
 
-  const handleThreadSelect = (thread) => {
-    setSelectedThread(thread);
-    setChatHistory([
-      { id: 1, sender: 'student', text: thread.message }
-    ]);
+  const handleThreadSelect = (item) => {
+    setSelectedId(item.id);
     setReplyText('');
-    setConsultView('detail');
+    setConsultView(item.messages > 1 ? 'chat' : 'detail');
   };
 
-  const handleSendReply = () => {
-    if (!replyText.trim()) return;
-    
-    // Add reply to history
-    const newMsg = {
-      id: chatHistory.length + 1,
-      sender: 'teacher',
-      text: replyText,
-    };
-    setChatHistory(prev => [...prev, newMsg]);
-    setReplyText('');
-    setConsultView('chat');
+  const send = async (text, clear) => {
+    if (!text.trim() || sending) return false;
+    setSending(true);
+    try {
+      await api.sendMessage(selectedId, text.trim());
+      clear('');
+      await thread.reload({ silent: true });
+      return true;
+    } catch (e) {
+      showError(e, 'No se pudo enviar el mensaje');
+      return false;
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleSendChatMessage = () => {
-    if (!chatInput.trim()) return;
-
-    const newMsg = {
-      id: chatHistory.length + 1,
-      sender: 'teacher',
-      text: chatInput,
-    };
-    setChatHistory(prev => [...prev, newMsg]);
-    setChatInput('');
-    
-    // Auto-scroll to bottom of chat
-    setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+  const handleSendReply = async () => {
+    if (await send(replyText, setReplyText)) setConsultView('chat');
   };
+
+  const handleSendChatMessage = () => send(chatInput, setChatInput);
 
   const handleBackAction = () => {
-    if (consultView === 'chat') {
-      setConsultView('detail');
-    } else if (consultView === 'detail') {
+    if (consultView === 'chat' || consultView === 'detail') {
+      setSelectedId(null);
       setConsultView('list');
+      threads.reload({ silent: true });
     } else {
       onBack();
     }
   };
 
-  // Render inquiries list (CELAR 13)
   const renderList = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -112,25 +90,36 @@ export default function ConsultationsScreen({ onBack }) {
         <Text style={styles.titleText}>Consultas</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {threads.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleThreadSelect(item)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="help-circle" size={20} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemSubjectText}>{item.subject}</Text>
-                <Text style={styles.itemStudentText}>Para: {item.student}</Text>
+      <StateView
+        loading={threads.loading}
+        error={threads.error}
+        empty={threads.data.length === 0}
+        emptyText="No tienes consultas de tus alumnos."
+        onRetry={threads.reload}
+      />
+      {!threads.loading && !threads.error && (
+        <View style={styles.listContainer}>
+          {threads.data.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleThreadSelect(item)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="help-circle" size={20} color="#8d99ae" style={styles.listIcon} />
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemSubjectText}>{item.subjectName}</Text>
+                  <Text style={styles.itemStudentText}>
+                    De: {item.studentName} · {item.topic}
+                  </Text>
+                </View>
               </View>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: item.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+              <View style={[styles.statusDot, { backgroundColor: item.messages > 1 ? '#8d99ae' : item.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -140,77 +129,76 @@ export default function ConsultationsScreen({ onBack }) {
     </View>
   );
 
-  // Render inquiry details response editor (CELAR 17)
   const renderDetail = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
         <Feather name="help-circle" size={24} color="#1a1a2e" style={styles.titleIcon} />
-        <Text style={styles.titleText}>{selectedThread?.subject}</Text>
-        <View style={[styles.statusDotHeader, { backgroundColor: selectedThread?.color }]} />
+        <Text style={styles.titleText}>{info?.subjectName}</Text>
+        <View style={[styles.statusDotHeader, { backgroundColor: info?.color }]} />
       </View>
 
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Tema</Text>
-        <Text style={styles.staticBoxText}>{selectedThread?.topic}</Text>
-      </View>
+      <StateView loading={thread.loading} error={thread.error} onRetry={thread.reload} />
+      {info && !thread.loading && (
+        <>
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Tema</Text>
+            <Text style={styles.staticBoxText}>{info.topic}</Text>
+          </View>
 
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Alumno</Text>
-        <Text style={styles.staticBoxText}>{selectedThread?.student}</Text>
-      </View>
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Alumno</Text>
+            <Text style={styles.staticBoxText}>{info.studentName}</Text>
+          </View>
 
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Consulta</Text>
-        <Text style={styles.staticBoxTextArea}>{selectedThread?.message}</Text>
-      </View>
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Consulta</Text>
+            <Text style={styles.staticBoxTextArea}>{info.firstMessage}</Text>
+          </View>
 
-      {/* Reply input field */}
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Respuesta</Text>
-        <View style={styles.replyInputWrapper}>
-          <TextInput
-            style={styles.replyTextInput}
-            placeholder="Escribe tu respuesta aquí..."
-            placeholderTextColor="#a0aab8"
-            multiline={true}
-            numberOfLines={4}
-            value={replyText}
-            onChangeText={setReplyText}
-          />
-          <TouchableOpacity style={styles.attachmentIcon}>
-            <Feather name="paperclip" size={18} color="#2835FF" />
-          </TouchableOpacity>
-        </View>
-      </View>
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Respuesta</Text>
+            <View style={styles.replyInputWrapper}>
+              <TextInput
+                style={styles.replyTextInput}
+                placeholder="Escribe tu respuesta aquí..."
+                placeholderTextColor="#a0aab8"
+                multiline={true}
+                numberOfLines={4}
+                value={replyText}
+                onChangeText={setReplyText}
+              />
+            </View>
+          </View>
+        </>
+      )}
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
           <Text style={styles.btnText}>VOLVER</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendReply}>
-          <Text style={styles.btnText}>ENVIAR</Text>
+        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendReply} disabled={sending}>
+          <Text style={styles.btnText}>{sending ? 'ENVIANDO...' : 'ENVIAR'}</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 
-  // Render thread message bubbles live screen (CELAR 28)
   const renderChat = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
         <Feather name="message-square" size={24} color="#1a1a2e" style={styles.titleIcon} />
-        <Text style={styles.titleText}>{selectedThread?.subject}</Text>
-        <View style={[styles.statusDotHeader, { backgroundColor: selectedThread?.color }]} />
+        <Text style={styles.titleText}>{info?.subjectName}</Text>
+        <View style={[styles.statusDotHeader, { backgroundColor: info?.color }]} />
       </View>
 
-      {/* Chat scroll feed */}
+      <StateView loading={thread.loading} error={thread.error} onRetry={thread.reload} />
       <ScrollView
         ref={scrollViewRef}
         style={styles.chatScroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.chatScrollContent}
       >
-        {chatHistory.map((msg) => (
+        {messages.map((msg) => (
           <View
             key={msg.id}
             style={[
@@ -232,7 +220,6 @@ export default function ConsultationsScreen({ onBack }) {
         ))}
       </ScrollView>
 
-      {/* Direct inline input bar */}
       <View style={styles.chatInputBar}>
         <TextInput
           style={styles.chatInputField}
@@ -242,7 +229,7 @@ export default function ConsultationsScreen({ onBack }) {
           onChangeText={setChatInput}
           onSubmitEditing={handleSendChatMessage}
         />
-        <TouchableOpacity style={styles.chatSendBtn} onPress={handleSendChatMessage}>
+        <TouchableOpacity style={styles.chatSendBtn} onPress={handleSendChatMessage} disabled={sending}>
           <Feather name="send" size={16} color="#ffffff" />
         </TouchableOpacity>
       </View>
@@ -251,8 +238,8 @@ export default function ConsultationsScreen({ onBack }) {
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
           <Text style={styles.btnText}>VOLVER</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendChatMessage}>
-          <Text style={styles.btnText}>ENVIAR</Text>
+        <TouchableOpacity style={styles.btnEnviar} onPress={handleSendChatMessage} disabled={sending}>
+          <Text style={styles.btnText}>{sending ? 'ENVIANDO...' : 'ENVIAR'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -266,10 +253,8 @@ export default function ConsultationsScreen({ onBack }) {
         style={styles.container}
       >
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
           <TeacherHeader />
 
-          {/* Views switch */}
           {consultView === 'list' && renderList()}
           {consultView === 'detail' && renderDetail()}
           {consultView === 'chat' && renderChat()}

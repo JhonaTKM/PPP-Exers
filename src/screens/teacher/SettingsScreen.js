@@ -6,72 +6,68 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Alert,
   SafeAreaView,
   StatusBar,
   Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import PasswordModal from '../../components/PasswordModal';
+import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function SettingsScreen({ onBack, onLogout }) {
-  const [nombre, setNombre] = useState('Daniel David');
-  const [apellido, setApellido] = useState('Lorenzo Ramos');
-  const [especialidad, setEspecialidad] = useState('Álgebra y Geometría');
-  const [universidad, setUniversidad] = useState('Universidad Nacional Mayor de San Marcos');
-  
-  const [loading, setLoading] = useState(false);
+  const { user, updateUser } = useAuth();
+  const [nombre, setNombre] = useState(user?.nombres || '');
+  const [apellido, setApellido] = useState(user?.apellidos || '');
+  const [especialidad, setEspecialidad] = useState(user?.especialidad || '');
+  const [universidad, setUniversidad] = useState(user?.universidad || '');
 
-  const handleChangePassword = () => {
-    Alert.prompt(
-      'Cambiar Contraseña',
-      'Ingresa tu nueva contraseña para cambiarla:',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          onPress: (pass) => {
-            if (pass && pass.length >= 6) {
-              Alert.alert('¡Cambio Exitoso!', 'Tu contraseña ha sido actualizada correctamente.');
-            } else {
-              Alert.alert('Error', 'La contraseña debe tener al menos 6 caracteres.');
-            }
-          }
-        }
-      ],
-      'secure-text'
-    );
-  };
+  const [loading, setLoading] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+
+  const handleChangePassword = () => setShowPasswordModal(true);
 
   const handleDeleteAccount = () => {
-    Alert.alert(
+    showAlert(
       '¡Eliminar Cuenta!',
-      '¿Estás seguro de que deseas eliminar permanentemente tu cuenta de profesor? Esta acción no se puede deshacer.',
+      '¿Estás seguro de que deseas eliminar permanentemente tu cuenta de profesor? Se borrarán también tus materias, ejercicios y consultas. Esta acción no se puede deshacer.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Eliminar Cuenta',
           style: 'destructive',
-          onPress: () => {
-            Alert.alert('Cuenta Eliminada', 'Tu cuenta ha sido eliminada. Regresando al inicio.');
-            if (onLogout) onLogout();
-          }
-        }
+          onPress: async () => {
+            try {
+              await api.deleteMe();
+              showAlert('Cuenta Eliminada', 'Tu cuenta ha sido eliminada. Regresando al inicio.');
+              if (onLogout) onLogout();
+            } catch (e) {
+              showError(e, 'No se pudo eliminar la cuenta');
+            }
+          },
+        },
       ]
     );
   };
 
-  const handleSaveSettings = () => {
+  const handleSaveSettings = async () => {
     if (!nombre.trim() || !apellido.trim() || !especialidad.trim() || !universidad.trim()) {
-      Alert.alert('Campos vacíos', 'Por favor no dejes campos en blanco.');
+      showAlert('Campos vacíos', 'Por favor no dejes campos en blanco.');
       return;
     }
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const updated = await api.updateMe({ nombres: nombre, apellidos: apellido, especialidad, universidad, carrera: user.carrera, descripcion: user.descripcion });
+      updateUser(updated);
+      showAlert('Ajustes Guardados', 'Tus datos de perfil han sido actualizados de forma exitosa.');
+    } catch (e) {
+      showError(e, 'No se pudieron guardar los ajustes');
+    } finally {
       setLoading(false);
-      Alert.alert('Ajustes Guardados', 'Tus datos de perfil han sido actualizados de forma exitosa.');
-    }, 1000);
+    }
   };
 
   return (
@@ -164,6 +160,7 @@ export default function SettingsScreen({ onBack, onLogout }) {
 
         </ScrollView>
       </View>
+      <PasswordModal visible={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
     </SafeAreaView>
   );
 }

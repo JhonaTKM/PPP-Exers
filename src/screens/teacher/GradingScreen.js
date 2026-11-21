@@ -7,33 +7,50 @@ import {
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Linking,
   Platform,
-  Alert,
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function GradingScreen({ onBack }) {
-  const [gradeView, setGradeView] = useState('subjects'); // 'subjects' | 'tasks' | 'grade'
+  const [gradeView, setGradeView] = useState('subjects');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
+  const [selectedSubmissionId, setSelectedSubmissionId] = useState(null);
 
   const [score, setScore] = useState('');
   const [feedback, setFeedback] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const subjects = [
-    { id: 1, name: 'GEOMETRIA', color: '#fc3d39' },
-    { id: 2, name: 'ARITMETICA', color: '#ffd166' },
-    { id: 3, name: 'ALGEBRA', color: '#7209b7' },
-  ];
-
-  const tasks = [
-    { id: 101, title: 'Funciones Lineales', status: 'ENTREGADOS', color: '#06d6a0' },
-    { id: 102, title: 'Sistemas de Ecuaciones', status: 'COMPLETADO', color: '#8d99ae' },
-  ];
+  const subjects = useApi(() => api.listSubjects(), [], []);
+  const tasks = useApi(
+    selectedSubject ? () => api.subjectExercises(selectedSubject.id) : null,
+    [selectedSubject?.id],
+    []
+  );
+  const submissions = useApi(
+    selectedTask ? () => api.exerciseSubmissions(selectedTask.id) : null,
+    [selectedTask?.id],
+    []
+  );
+  const detail = useApi(
+    selectedSubmissionId
+      ? async () => {
+          const d = await api.getSubmission(selectedSubmissionId);
+          setScore(d.score != null ? String(d.score) : '');
+          setFeedback(d.feedback || '');
+          return d;
+        }
+      : null,
+    [selectedSubmissionId]
+  );
 
   const handleSubjectSelect = (sub) => {
     setSelectedSubject(sub);
@@ -42,54 +59,82 @@ export default function GradingScreen({ onBack }) {
 
   const handleTaskSelect = (task) => {
     setSelectedTask(task);
+    setGradeView('submissions');
+  };
+
+  const handleSubmissionSelect = (sub) => {
+    setSelectedSubmissionId(sub.id);
     setScore('');
     setFeedback('');
     setGradeView('grade');
   };
 
-  const handleGradeSubmit = () => {
+  const handleGradeSubmit = async () => {
     if (!score.trim() || !feedback.trim()) {
-      Alert.alert('Calificación incompleta', 'Por favor ingresa la calificación y una observación.');
+      showAlert('Calificación incompleta', 'Por favor ingresa la calificación y una observación.');
       return;
     }
 
-    const numScore = parseFloat(score);
+    const numScore = parseFloat(score.replace(',', '.'));
     if (isNaN(numScore) || numScore < 0 || numScore > 20) {
-      Alert.alert('Calificación inválida', 'Por favor ingresa un puntaje válido entre 0 y 20.');
+      showAlert('Calificación inválida', 'Por favor ingresa un puntaje válido entre 0 y 20.');
       return;
     }
 
     setLoading(true);
-
-    setTimeout(() => {
-      setLoading(false);
-      Alert.alert(
+    try {
+      await api.gradeSubmission(selectedSubmissionId, numScore, feedback.trim());
+      showAlert(
         '¡Calificación Enviada!',
-        `El alumno Ricardo Aldair Calderon Flores ha sido calificado con ${score}/20 exitosamente.`,
-        [{ text: 'Entendido', onPress: () => setGradeView('tasks') }]
+        `El alumno ${detail.data?.studentName} ha sido calificado con ${numScore}/20 exitosamente.`
       );
-    }, 1200);
+      setSelectedSubmissionId(null);
+      setGradeView('submissions');
+      submissions.reload({ silent: true });
+      tasks.reload({ silent: true });
+    } catch (e) {
+      showError(e, 'No se pudo guardar la calificación');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleViewAttachment = () => {
-    Alert.alert(
-      'Visualizador de Solución',
-      'Mostrando el archivo cargado por el alumno:\n📄 grafica_funciones_lineales.png\n📐 Resoluciones correspondientes completadas en formato digital.',
-      [{ text: 'Cerrar' }]
-    );
+  const handleViewAttachment = async () => {
+    const url = detail.data?.fileUrl;
+    if (!url) {
+      showAlert('Sin archivo', 'El alumno no adjuntó un archivo o el almacenamiento no está configurado.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+    } catch (e) {
+      showError(e, 'No se pudo abrir el archivo');
+    }
   };
 
   const handleBackAction = () => {
     if (gradeView === 'grade') {
+      setSelectedSubmissionId(null);
+      setGradeView('submissions');
+    } else if (gradeView === 'submissions') {
+      setSelectedTask(null);
       setGradeView('tasks');
     } else if (gradeView === 'tasks') {
+      setSelectedSubject(null);
       setGradeView('subjects');
     } else {
       onBack();
     }
   };
 
-  // Subject folder directory (CELAR 15)
+  const backButton = (
+    <View style={styles.actionsRowSingle}>
+      <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
+        <Text style={styles.btnText}>VOLVER</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   const renderSubjects = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -97,32 +142,37 @@ export default function GradingScreen({ onBack }) {
         <Text style={styles.titleText}>Calificación</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {subjects.map((sub) => (
-          <TouchableOpacity
-            key={sub.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleSubjectSelect(sub)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
-              <Text style={styles.listItemText}>{sub.name}</Text>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: sub.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.actionsRowSingle}>
-        <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
-          <Text style={styles.btnText}>VOLVER</Text>
-        </TouchableOpacity>
-      </View>
+      <StateView
+        loading={subjects.loading}
+        error={subjects.error}
+        empty={subjects.data.length === 0}
+        emptyText="Aún no tienes materias."
+        onRetry={subjects.reload}
+      />
+      {!subjects.loading && !subjects.error && (
+        <View style={styles.listContainer}>
+          {subjects.data.map((sub) => (
+            <TouchableOpacity
+              key={sub.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleSubjectSelect(sub)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
+                <Text style={styles.listItemText}>
+                  {sub.name} · {sub.section}
+                </Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: sub.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+      {backButton}
     </View>
   );
 
-  // Homework task files (CELAR 20)
   const renderTasks = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -131,107 +181,165 @@ export default function GradingScreen({ onBack }) {
         <View style={[styles.statusDotHeader, { backgroundColor: selectedSubject?.color }]} />
       </View>
 
-      <View style={styles.listContainer}>
-        {tasks.map((task) => (
-          <TouchableOpacity
-            key={task.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleTaskSelect(task)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="edit-3" size={20} color="#8d99ae" style={styles.listIcon} />
-              <Text style={styles.listItemText}>{task.title}</Text>
-            </View>
-            <View style={[styles.badge, { backgroundColor: task.status === 'ENTREGADOS' ? '#06d6a0' : '#8d99ae' }]}>
-              <Text style={styles.badgeText}>{task.status}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.actionsRowSingle}>
-        <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
-          <Text style={styles.btnText}>VOLVER</Text>
-        </TouchableOpacity>
-      </View>
+      <StateView
+        loading={tasks.loading}
+        error={tasks.error}
+        empty={tasks.data.length === 0}
+        emptyText="Esta materia aún no tiene ejercicios."
+        onRetry={tasks.reload}
+      />
+      {!tasks.loading && !tasks.error && (
+        <View style={styles.listContainer}>
+          {tasks.data.map((task) => {
+            const status =
+              task.submissions === 0 ? 'SIN ENTREGAS' : task.pending > 0 ? `${task.pending} POR CALIFICAR` : 'COMPLETADO';
+            const color = task.submissions === 0 ? '#8d99ae' : task.pending > 0 ? '#06d6a0' : '#2835FF';
+            return (
+              <TouchableOpacity
+                key={task.id}
+                activeOpacity={0.8}
+                style={styles.listItem}
+                onPress={() => handleTaskSelect(task)}
+              >
+                <View style={styles.listItemLeft}>
+                  <Feather name="edit-3" size={20} color="#8d99ae" style={styles.listIcon} />
+                  <Text style={styles.listItemText} numberOfLines={1}>
+                    {task.topic}
+                  </Text>
+                </View>
+                <View style={[styles.badge, { backgroundColor: color }]}>
+                  <Text style={styles.badgeText}>{status}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+      {backButton}
     </View>
   );
 
-  // Homework grading score sheet (CELAR 21)
-  const renderGradingPortal = () => (
+  const renderSubmissions = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
-        <Feather name="check-square" size={24} color="#1a1a2e" style={styles.titleIcon} />
-        <Text style={styles.titleText}>{selectedTask?.title}</Text>
+        <Feather name="users" size={24} color="#1a1a2e" style={styles.titleIcon} />
+        <Text style={styles.titleText}>{selectedTask?.topic}</Text>
         <View style={[styles.statusDotHeader, { backgroundColor: selectedSubject?.color }]} />
       </View>
 
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Alumno</Text>
-        <Text style={styles.staticBoxText}>Ricardo Aldair Calderon Flores</Text>
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Pregunta</Text>
-        <Text style={styles.staticBoxTextArea}>
-          Determinar y graficar el dominio, rango y la recta de la función lineal f(x) = -2x + 4.
-        </Text>
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.inputLabel}>Respuesta del Alumno</Text>
-        <Text style={styles.staticBoxTextArea}>
-          El dominio son todos los reales R. El rango también son los reales R. La pendiente m = -2 (negativa), cruza el eje y en (0,4) y cruza el eje x en (2,0).
-        </Text>
-      </View>
-
-      {/* Solutions mock attachment buttons */}
-      <View style={styles.attachmentRow}>
-        <TouchableOpacity style={styles.btnVerSolucion} onPress={handleViewAttachment}>
-          <Feather name="eye" size={16} color="#ffffff" style={styles.btnSolucionIcon} />
-          <Text style={styles.btnSolucionText}>VER SOLUCIÓN</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Grade and Observation blocks */}
-      <View style={styles.gradeFeedbackRow}>
-        <View style={styles.gradeInputCol}>
-          <Text style={styles.inputLabel}>Calificación</Text>
-          <TextInput
-            style={styles.gradeInput}
-            placeholder="0-20"
-            placeholderTextColor="#a0aab8"
-            keyboardType="numeric"
-            maxLength={2}
-            value={score}
-            onChangeText={setScore}
-          />
+      <StateView
+        loading={submissions.loading}
+        error={submissions.error}
+        empty={submissions.data.length === 0}
+        emptyText="Ningún alumno ha entregado este ejercicio todavía."
+        onRetry={submissions.reload}
+      />
+      {!submissions.loading && !submissions.error && (
+        <View style={styles.listContainer}>
+          {submissions.data.map((sub) => (
+            <TouchableOpacity
+              key={sub.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleSubmissionSelect(sub)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="user" size={20} color="#8d99ae" style={styles.listIcon} />
+                <Text style={styles.listItemText} numberOfLines={1}>
+                  {sub.studentName}
+                </Text>
+              </View>
+              <View style={[styles.badge, { backgroundColor: sub.score != null ? '#2835FF' : '#06d6a0' }]}>
+                <Text style={styles.badgeText}>{sub.score != null ? `${sub.score}/20` : 'PENDIENTE'}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
         </View>
-        <View style={styles.feedbackInputCol}>
-          <Text style={styles.inputLabel}>Observación</Text>
-          <TextInput
-            style={styles.feedbackInput}
-            placeholder="Observaciones de la tarea..."
-            placeholderTextColor="#a0aab8"
-            multiline={true}
-            numberOfLines={3}
-            value={feedback}
-            onChangeText={setFeedback}
-          />
-        </View>
-      </View>
-
-      <View style={styles.actionsRow}>
-        <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
-          <Text style={styles.btnText}>VOLVER</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.btnEnviar} onPress={handleGradeSubmit} disabled={loading}>
-          <Text style={styles.btnText}>ENVIAR</Text>
-        </TouchableOpacity>
-      </View>
+      )}
+      {backButton}
     </View>
   );
+
+  const renderGradingPortal = () => {
+    const d = detail.data;
+    return (
+      <View style={styles.cardContainer}>
+        <View style={styles.titleRow}>
+          <Feather name="check-square" size={24} color="#1a1a2e" style={styles.titleIcon} />
+          <Text style={styles.titleText}>{selectedTask?.topic}</Text>
+          <View style={[styles.statusDotHeader, { backgroundColor: selectedSubject?.color }]} />
+        </View>
+
+        <StateView loading={detail.loading} error={detail.error} onRetry={detail.reload} />
+        {d && !detail.loading && (
+          <>
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Alumno</Text>
+              <Text style={styles.staticBoxText}>{d.studentName}</Text>
+            </View>
+
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Pregunta</Text>
+              <Text style={styles.staticBoxTextArea}>{d.question}</Text>
+            </View>
+
+            <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>
+                Respuesta del Alumno {d.isCorrect ? '✅ Correcta' : '❌ Incorrecta'}
+              </Text>
+              <Text style={styles.staticBoxTextArea}>
+                {d.selectedOption}. {d.options?.[d.selectedOption - 1]}
+                {!d.isCorrect && `\n\nCorrecta: ${d.correctOption}. ${d.options?.[d.correctOption - 1]}`}
+              </Text>
+            </View>
+
+            <View style={styles.attachmentRow}>
+              <TouchableOpacity style={styles.btnVerSolucion} onPress={handleViewAttachment}>
+                <Feather name="eye" size={16} color="#ffffff" style={styles.btnSolucionIcon} />
+                <Text style={styles.btnSolucionText}>VER SOLUCIÓN</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.gradeFeedbackRow}>
+              <View style={styles.gradeInputCol}>
+                <Text style={styles.inputLabel}>Calificación</Text>
+                <TextInput
+                  style={styles.gradeInput}
+                  placeholder="0-20"
+                  placeholderTextColor="#a0aab8"
+                  keyboardType="decimal-pad"
+                  maxLength={4}
+                  value={score}
+                  onChangeText={setScore}
+                />
+              </View>
+              <View style={styles.feedbackInputCol}>
+                <Text style={styles.inputLabel}>Observación</Text>
+                <TextInput
+                  style={styles.feedbackInput}
+                  placeholder="Observaciones de la tarea..."
+                  placeholderTextColor="#a0aab8"
+                  multiline={true}
+                  numberOfLines={3}
+                  value={feedback}
+                  onChangeText={setFeedback}
+                />
+              </View>
+            </View>
+          </>
+        )}
+
+        <View style={styles.actionsRow}>
+          <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
+            <Text style={styles.btnText}>VOLVER</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.btnEnviar} onPress={handleGradeSubmit} disabled={loading || !d}>
+            <Text style={styles.btnText}>{loading ? 'ENVIANDO...' : 'ENVIAR'}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -241,12 +349,11 @@ export default function GradingScreen({ onBack }) {
         style={styles.container}
       >
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
           <TeacherHeader />
 
-          {/* Sub-view rendering */}
           {gradeView === 'subjects' && renderSubjects()}
           {gradeView === 'tasks' && renderTasks()}
+          {gradeView === 'submissions' && renderSubmissions()}
           {gradeView === 'grade' && renderGradingPortal()}
         </ScrollView>
       </KeyboardAvoidingView>

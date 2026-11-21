@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  Alert,
   TextInput,
   TouchableOpacity,
   SafeAreaView,
@@ -14,37 +13,50 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import TeacherHeader from '../../components/TeacherHeader';
+import { api } from '../../api/client';
+import { showAlert, showError } from '../../utils/alert';
 
-export default function CreateSubjectScreen({ onBack, onAddSubject }) {
+const SUBJECT_COLORS = ['#fc3d39', '#ffd166', '#06d6a0', '#7209b7', '#00bdff'];
+
+export default function CreateSubjectScreen({ onBack }) {
   const [nombre, setNombre] = useState('');
   const [seccion, setSeccion] = useState('');
   const [aula, setAula] = useState('');
+  const [vacantes, setVacantes] = useState('30');
   const [descripcion, setDescripcion] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     if (!nombre.trim() || !seccion.trim() || !aula.trim() || !descripcion.trim()) {
-      Alert.alert('Campos incompletos', 'Por favor completa todos los campos del formulario.');
+      showAlert('Campos incompletos', 'Por favor completa todos los campos del formulario.');
+      return;
+    }
+    const capacity = parseInt(vacantes, 10);
+    if (isNaN(capacity) || capacity <= 0) {
+      showAlert('Vacantes inválidas', 'Ingresa un número de vacantes mayor a 0.');
       return;
     }
 
     setLoading(true);
-
-    setTimeout(() => {
-      setLoading(false);
-      const newSubject = {
-        name: nombre.toUpperCase(),
-        color: ['#fc3d39', '#ffd166', '#06d6a0', '#7209b7', '#00bdff'][Math.floor(Math.random() * 5)],
-      };
-      
-      if (onAddSubject) onAddSubject(newSubject);
-      
-      Alert.alert(
+    try {
+      const created = await api.createSubject({
+        name: nombre.trim().toUpperCase(),
+        color: SUBJECT_COLORS[Math.floor(Math.random() * SUBJECT_COLORS.length)],
+        section: seccion.trim(),
+        classroom: aula.trim(),
+        description: descripcion.trim(),
+        capacity,
+      });
+      showAlert(
         '¡Materia Creada!',
-        `La materia de ${nombre.toUpperCase()} ha sido registrada exitosamente.`,
+        `La materia de ${created.name} ha sido registrada exitosamente.`,
         [{ text: 'Entendido', onPress: onBack }]
       );
-    }, 1200);
+    } catch (e) {
+      showError(e, 'No se pudo crear la materia');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -104,6 +116,19 @@ export default function CreateSubjectScreen({ onBack, onAddSubject }) {
             </View>
 
             <View style={styles.formGroup}>
+              <Text style={styles.inputLabel}>Vacantes</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="Ej. 30"
+                placeholderTextColor="#a0aab8"
+                keyboardType="number-pad"
+                maxLength={3}
+                value={vacantes}
+                onChangeText={setVacantes}
+              />
+            </View>
+
+            <View style={styles.formGroup}>
               <Text style={styles.inputLabel}>Descripción</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
@@ -127,7 +152,7 @@ export default function CreateSubjectScreen({ onBack, onAddSubject }) {
                 onPress={handleAdd}
                 disabled={loading}
               >
-                <Text style={styles.btnText}>AGREGAR</Text>
+                <Text style={styles.btnText}>{loading ? 'GUARDANDO...' : 'AGREGAR'}</Text>
               </TouchableOpacity>
             </View>
 

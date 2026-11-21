@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  Alert,
   Modal,
   TouchableOpacity,
   SafeAreaView,
@@ -16,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import BrainLogo from '../components/BrainLogo';
 import CustomInput from '../components/CustomInput';
 import CustomButton from '../components/CustomButton';
+import { showAlert } from '../utils/alert';
 
 export default function RegisterScreen1({ onNext, onBack, existingData = {} }) {
   const [nombres, setNombres] = useState(existingData.nombres || '');
@@ -29,14 +29,14 @@ export default function RegisterScreen1({ onNext, onBack, existingData = {} }) {
 
   const handleNext = () => {
     if (!nombres.trim() || !apellidos.trim() || !correo.trim() || !telefono.trim() || !tipoUsuario) {
-      Alert.alert('Campos incompletos', 'Por favor llena todos los datos para continuar.');
+      showAlert('Campos incompletos', 'Por favor llena todos los datos para continuar.');
       return;
     }
 
     // Basic email validation
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(correo)) {
-      Alert.alert('Correo inválido', 'Por favor ingresa un correo electrónico válido.');
+      showAlert('Correo inválido', 'Por favor ingresa un correo electrónico válido.');
       return;
     }
 

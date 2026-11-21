@@ -5,65 +5,45 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Alert,
   SafeAreaView,
   StatusBar,
-  Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import StudentHeader from '../../components/StudentHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
+import { showAlert, showError } from '../../utils/alert';
 
 export default function StudentSubjectsScreen({ onBack }) {
   const [subView, setSubView] = useState('list'); // 'list' | 'browse' | 'join_detail'
   const [selectedClass, setSelectedClass] = useState(null);
+  const [joining, setJoining] = useState(false);
 
-  // My Enrolled Classes List (CELAR 12)
-  const [enrolledClasses, setEnrolledClasses] = useState([
-    { id: 1, name: 'GEOMETRIA', professor: 'Frank Infante Ramos', color: '#fc3d39' },
-  ]);
-
-  // Browse Directory Classes List (CELAR 24)
-  const availableClasses = [
-    { id: 10, name: 'GEOMETRIA', professor: 'Rosa Elena Aldave', color: '#7209b7', section: 'A', vacantes: 12, desc: 'Conceptos avanzados de geometría espacial, sólidos platónicos y proyecciones.' },
-    { id: 11, name: 'ARITMETICA', professor: 'Rosa Elena Aldave', color: '#7209b7', section: 'C', vacantes: 8, desc: 'Operaciones fundamentales de los números, divisibilidad y teoría de números.' },
-    { id: 12, name: 'ALGEBRA', professor: 'Daniel Lorenzo Ramos', color: '#7209b7', section: 'B', vacantes: 15, desc: 'Estudio analítico de variables, polinomios, factorización y funciones lineales.' },
-  ];
+  const enrolled = useApi(() => api.listSubjects(), [], []);
+  const available = useApi(subView === 'browse' ? () => api.availableSubjects() : null, [subView === 'browse'], []);
 
   const handleClassSelect = (cls) => {
     setSelectedClass(cls);
     setSubView('join_detail');
   };
 
-  const handleJoinClass = () => {
-    if (!selectedClass) return;
-
-    // Check if already enrolled
-    const isAlreadyEnrolled = enrolledClasses.some(c => c.name === selectedClass.name);
-    if (isAlreadyEnrolled) {
-      Alert.alert('Ya registrado', 'Ya estás matriculado en una sección de esta materia.');
+  const handleJoinClass = async () => {
+    if (!selectedClass || joining) return;
+    setJoining(true);
+    try {
+      await api.enroll(selectedClass.id);
+      showAlert(
+        '¡Matrícula Exitosa!',
+        `Te has unido exitosamente a la materia de ${selectedClass.name} con el profesor ${selectedClass.teacherName}.`
+      );
+      await enrolled.reload({ silent: true });
       setSubView('list');
-      return;
+    } catch (e) {
+      showError(e, 'No se pudo completar la matrícula');
+    } finally {
+      setJoining(false);
     }
-
-    Alert.alert(
-      '¡Matrícula Exitosa!',
-      `Te has unido exitosamente a la materia de ${selectedClass.name} con el profesor ${selectedClass.professor}.`,
-      [
-        {
-          text: 'Entendido',
-          onPress: () => {
-            const newEnrolled = {
-              id: enrolledClasses.length + 1,
-              name: selectedClass.name,
-              professor: selectedClass.professor,
-              color: '#06d6a0', // green enrolled indicator
-            };
-            setEnrolledClasses(prev => [...prev, newEnrolled]);
-            setSubView('list');
-          }
-        }
-      ]
-    );
   };
 
   const handleBackAction = () => {
@@ -76,7 +56,32 @@ export default function StudentSubjectsScreen({ onBack }) {
     }
   };
 
-  // Render enrolled list (CELAR 12)
+  const renderSubjectRow = (cls, onPress) => {
+    const content = (
+      <>
+        <View style={styles.listItemLeft}>
+          <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
+          <View style={styles.itemTextContainer}>
+            <Text style={styles.itemSubjectText}>
+              {cls.name} · {cls.section}
+            </Text>
+            <Text style={styles.itemProfessorText}>Profesor: {cls.teacherName}</Text>
+          </View>
+        </View>
+        <View style={[styles.statusDot, { backgroundColor: cls.color }]} />
+      </>
+    );
+    return onPress ? (
+      <TouchableOpacity key={cls.id} activeOpacity={0.8} style={styles.listItem} onPress={onPress}>
+        {content}
+      </TouchableOpacity>
+    ) : (
+      <View key={cls.id} style={styles.listItemStatic}>
+        {content}
+      </View>
+    );
+  };
+
   const renderEnrolled = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -84,20 +89,16 @@ export default function StudentSubjectsScreen({ onBack }) {
         <Text style={styles.titleText}>Materias</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {enrolledClasses.map((cls) => (
-          <View key={cls.id} style={styles.listItemStatic}>
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemSubjectText}>{cls.name}</Text>
-                <Text style={styles.itemProfessorText}>Profesor: {cls.professor}</Text>
-              </View>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: cls.color }]} />
-          </View>
-        ))}
-      </View>
+      <StateView
+        loading={enrolled.loading}
+        error={enrolled.error}
+        empty={enrolled.data.length === 0}
+        emptyText="Aún no estás inscrito en ninguna materia. Presiona NUEVAS para unirte."
+        onRetry={enrolled.reload}
+      />
+      {!enrolled.loading && !enrolled.error && (
+        <View style={styles.listContainer}>{enrolled.data.map((cls) => renderSubjectRow(cls))}</View>
+      )}
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -110,7 +111,6 @@ export default function StudentSubjectsScreen({ onBack }) {
     </View>
   );
 
-  // Render class search list (CELAR 24)
   const renderBrowse = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -118,25 +118,18 @@ export default function StudentSubjectsScreen({ onBack }) {
         <Text style={styles.titleText}>Materias</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {availableClasses.map((cls) => (
-          <TouchableOpacity
-            key={cls.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleClassSelect(cls)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemSubjectText}>{cls.name}</Text>
-                <Text style={styles.itemProfessorText}>Profesor: {cls.professor}</Text>
-              </View>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: cls.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <StateView
+        loading={available.loading}
+        error={available.error}
+        empty={available.data.length === 0}
+        emptyText="No hay materias nuevas disponibles por ahora."
+        onRetry={available.reload}
+      />
+      {!available.loading && !available.error && (
+        <View style={styles.listContainer}>
+          {available.data.map((cls) => renderSubjectRow(cls, () => handleClassSelect(cls)))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -146,7 +139,6 @@ export default function StudentSubjectsScreen({ onBack }) {
     </View>
   );
 
-  // Render join class details (CELAR 25)
   const renderJoinDetail = () => (
     <View style={styles.cardContainer}>
       <View style={styles.titleRow}>
@@ -157,7 +149,7 @@ export default function StudentSubjectsScreen({ onBack }) {
 
       <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Profesor</Text>
-        <Text style={styles.detailBoxText}>{selectedClass?.professor}</Text>
+        <Text style={styles.detailBoxText}>{selectedClass?.teacherName}</Text>
       </View>
 
       <View style={styles.rowLayout}>
@@ -167,21 +159,32 @@ export default function StudentSubjectsScreen({ onBack }) {
         </View>
         <View style={styles.halfWidth}>
           <Text style={styles.inputLabel}>Vacantes</Text>
-          <Text style={styles.detailBoxText}>{selectedClass?.vacantes} Libres</Text>
+          <Text style={styles.detailBoxText}>{selectedClass?.vacancies} Libres</Text>
         </View>
       </View>
 
       <View style={styles.formGroup}>
+        <Text style={styles.inputLabel}>Aula</Text>
+        <Text style={styles.detailBoxText}>{selectedClass?.classroom}</Text>
+      </View>
+
+      <View style={styles.formGroup}>
         <Text style={styles.inputLabel}>Descripción</Text>
-        <Text style={styles.detailBoxTextArea}>{selectedClass?.desc}</Text>
+        <Text style={styles.detailBoxTextArea}>{selectedClass?.description}</Text>
       </View>
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
           <Text style={styles.btnText}>VOLVER</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.btnUnirse} onPress={handleJoinClass}>
-          <Text style={styles.btnText}>UNIRSE</Text>
+        <TouchableOpacity
+          style={[styles.btnUnirse, (joining || selectedClass?.vacancies === 0) && { opacity: 0.6 }]}
+          onPress={handleJoinClass}
+          disabled={joining || selectedClass?.vacancies === 0}
+        >
+          <Text style={styles.btnText}>
+            {selectedClass?.vacancies === 0 ? 'SIN CUPO' : joining ? 'UNIENDO...' : 'UNIRSE'}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -192,10 +195,8 @@ export default function StudentSubjectsScreen({ onBack }) {
       <StatusBar barStyle="light-content" backgroundColor="#2835FF" />
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Header */}
           <StudentHeader />
 
-          {/* Sub-view switcher */}
           {subView === 'list' && renderEnrolled()}
           {subView === 'browse' && renderBrowse()}
           {subView === 'join_detail' && renderJoinDetail()}

@@ -6,32 +6,35 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  Alert,
   StatusBar,
 } from 'react-native';
 import BrainLogo from '../components/BrainLogo';
 import CustomInput from '../components/CustomInput';
 import CustomButton from '../components/CustomButton';
+import { useAuth } from '../context/AuthContext';
+import { showAlert, showError } from '../utils/alert';
 
 export default function LoginScreen({ onLoginSuccess, onRegister }) {
+  const { login } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
-      Alert.alert('Campos incompletos', 'Por favor ingresa tu usuario y contraseña.');
+      showAlert('Campos incompletos', 'Por favor ingresa tu usuario y contraseña.');
       return;
     }
 
     setLoading(true);
-
-    // Mock API request delay
-    setTimeout(() => {
+    try {
+      await login(username.trim(), password);
+      onLoginSuccess();
+    } catch (e) {
+      showError(e, 'No se pudo iniciar sesión');
+    } finally {
       setLoading(false);
-      // Let's accept any non-empty password for mock login
-      onLoginSuccess({ username });
-    }, 1200);
+    }
   };
 
   return (
@@ -53,7 +56,8 @@ export default function LoginScreen({ onLoginSuccess, onRegister }) {
           <CustomInput
             iconName="user"
             iconType="feather"
-            placeholder="Usuario"
+            placeholder="Usuario o correo"
+            autoCapitalize="none"
             value={username}
             onChangeText={setUsername}
           />

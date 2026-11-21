@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   Platform,
-  Alert,
   Modal,
   TouchableOpacity,
   SafeAreaView,
@@ -16,8 +15,11 @@ import { Feather } from '@expo/vector-icons';
 import BrainLogo from '../components/BrainLogo';
 import CustomInput from '../components/CustomInput';
 import CustomButton from '../components/CustomButton';
+import { useAuth } from '../context/AuthContext';
+import { showAlert, showError } from '../utils/alert';
 
-export default function RegisterScreen2({ onSubmit, onBack }) {
+export default function RegisterScreen2({ registrationData, onRegistered, onBack }) {
+  const { register } = useAuth();
   const [cedula, setCedula] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -28,33 +30,35 @@ export default function RegisterScreen2({ onSubmit, onBack }) {
 
   const cities = ['Quito', 'Guayaquil', 'Cuenca', 'Santo Domingo', 'Ambato', 'Loja', 'Manta', 'Ibargüengoitia'];
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     if (!cedula.trim() || !password.trim() || !confirmPassword.trim() || !ciudad) {
-      Alert.alert('Campos incompletos', 'Por favor llena todos los datos para continuar.');
+      showAlert('Campos incompletos', 'Por favor llena todos los datos para continuar.');
       return;
     }
 
     if (password !== confirmPassword) {
-      Alert.alert('Error de contraseña', 'Las contraseñas ingresadas no coinciden.');
+      showAlert('Error de contraseña', 'Las contraseñas ingresadas no coinciden.');
       return;
     }
 
     if (password.length < 6) {
-      Alert.alert('Contraseña débil', 'La contraseña debe tener al menos 6 caracteres.');
+      showAlert('Contraseña débil', 'La contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
     setLoading(true);
-
-    // Mock API register latency
-    setTimeout(() => {
+    try {
+      const user = await register({ ...registrationData, cedula, password, ciudad });
+      showAlert(
+        '¡Registro Completado!',
+        `Hola ${user.nombres}, tu cuenta de ${user.role} ha sido creada.\n\nTu usuario para iniciar sesión es "${user.username}" (también puedes usar tu correo).`
+      );
+      onRegistered();
+    } catch (e) {
+      showError(e, 'No se pudo registrar');
+    } finally {
       setLoading(false);
-      onSubmit({
-        cedula,
-        password,
-        ciudad,
-      });
-    }, 1500);
+    }
   };
 
   return (

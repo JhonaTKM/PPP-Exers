@@ -1,8 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View, Image, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { fullName, useAuth } from '../context/AuthContext';
 
 export default function TeacherHeader() {
+  const { user } = useAuth();
   return (
     <View style={styles.headerContainer}>
       <View style={styles.leftCol}>
@@ -11,7 +13,7 @@ export default function TeacherHeader() {
           <MaterialCommunityIcons name="account-tie" size={34} color="#2835FF" />
         </View>
         <View style={styles.infoCol}>
-          <Text style={styles.nameText}>Daniel David Lorenzo Ramos</Text>
+          <Text style={styles.nameText} numberOfLines={1}>{fullName(user)}</Text>
           <View style={styles.roleRow}>
             <View style={styles.dot} />
             <Text style={styles.roleText}>PROFESOR</Text>

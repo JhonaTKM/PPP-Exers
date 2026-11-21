@@ -11,21 +11,20 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import StudentHeader from '../../components/StudentHeader';
+import StateView from '../../components/StateView';
+import { api } from '../../api/client';
+import { useApi } from '../../hooks/useApi';
 
 export default function StudentGradingScreen({ onBack }) {
   const [gradeView, setGradeView] = useState('subjects'); // 'subjects' | 'detail'
   const [selectedSubject, setSelectedSubject] = useState(null);
 
-  const subjects = [
-    { id: 1, name: 'GEOMETRIA', color: '#fc3d39' },
-    { id: 2, name: 'ARITMETICA', color: '#ffd166' },
-    { id: 3, name: 'ALGEBRA', color: '#7209b7' },
-  ];
-
-  const grades = [
-    { id: 101, topic: 'Funciones Lineales', student: 'Ricardo Aldair Calderon Flores', score: '18/20' },
-    { id: 102, topic: 'Ecuaciones Cuadráticas', student: 'Ricardo Aldair Calderon Flores', score: '20/20' },
-  ];
+  const subjects = useApi(() => api.listSubjects(), [], []);
+  const grades = useApi(
+    selectedSubject ? () => api.myGrades(selectedSubject.id) : null,
+    [selectedSubject?.id],
+    []
+  );
 
   const handleSubjectSelect = (sub) => {
     setSelectedSubject(sub);
@@ -34,6 +33,7 @@ export default function StudentGradingScreen({ onBack }) {
 
   const handleBackAction = () => {
     if (gradeView === 'detail') {
+      setSelectedSubject(null);
       setGradeView('subjects');
     } else {
       onBack();
@@ -48,22 +48,31 @@ export default function StudentGradingScreen({ onBack }) {
         <Text style={styles.titleText}>Calificación</Text>
       </View>
 
-      <View style={styles.listContainer}>
-        {subjects.map((sub) => (
-          <TouchableOpacity
-            key={sub.id}
-            activeOpacity={0.8}
-            style={styles.listItem}
-            onPress={() => handleSubjectSelect(sub)}
-          >
-            <View style={styles.listItemLeft}>
-              <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
-              <Text style={styles.listItemText}>{sub.name}</Text>
-            </View>
-            <View style={[styles.statusDot, { backgroundColor: sub.color }]} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <StateView
+        loading={subjects.loading}
+        error={subjects.error}
+        empty={subjects.data.length === 0}
+        emptyText="Aún no estás inscrito en ninguna materia."
+        onRetry={subjects.reload}
+      />
+      {!subjects.loading && !subjects.error && (
+        <View style={styles.listContainer}>
+          {subjects.data.map((sub) => (
+            <TouchableOpacity
+              key={sub.id}
+              activeOpacity={0.8}
+              style={styles.listItem}
+              onPress={() => handleSubjectSelect(sub)}
+            >
+              <View style={styles.listItemLeft}>
+                <Feather name="file-text" size={20} color="#8d99ae" style={styles.listIcon} />
+                <Text style={styles.listItemText}>{sub.name}</Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: sub.color }]} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>
@@ -82,22 +91,35 @@ export default function StudentGradingScreen({ onBack }) {
         <View style={[styles.statusDotHeader, { backgroundColor: selectedSubject?.color }]} />
       </View>
 
-      <View style={styles.listContainer}>
-        {grades.map((grade) => (
-          <View key={grade.id} style={styles.listItemStatic}>
-            <View style={styles.listItemLeft}>
-              <Feather name="edit-3" size={18} color="#8d99ae" style={styles.listIcon} />
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemTopicText}>{grade.topic}</Text>
-                <Text style={styles.itemStudentText}>{grade.student}</Text>
+      <StateView
+        loading={grades.loading}
+        error={grades.error}
+        empty={grades.data.length === 0}
+        emptyText="Todavía no has entregado ejercicios en esta materia."
+        onRetry={grades.reload}
+      />
+      {!grades.loading && !grades.error && (
+        <View style={styles.listContainer}>
+          {grades.data.map((grade) => (
+            <View key={grade.id} style={styles.listItemStatic}>
+              <View style={styles.listItemLeft}>
+                <Feather name="edit-3" size={18} color="#8d99ae" style={styles.listIcon} />
+                <View style={styles.itemTextContainer}>
+                  <Text style={styles.itemTopicText}>{grade.topic}</Text>
+                  <Text style={styles.itemStudentText}>
+                    {grade.score != null
+                      ? grade.feedback || 'Sin observaciones'
+                      : 'En revisión por el profesor'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.scoreBadge}>
+                <Text style={styles.scoreText}>{grade.score != null ? `${grade.score}/20` : '—'}</Text>
               </View>
             </View>
-            <View style={styles.scoreBadge}>
-              <Text style={styles.scoreText}>{grade.score}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
 
       <View style={styles.actionsRowSingle}>
         <TouchableOpacity style={styles.btnVolver} onPress={handleBackAction}>

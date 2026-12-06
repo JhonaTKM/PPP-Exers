@@ -77,6 +77,7 @@ def deploy(String target, String apiPort, String webPort, String credId) {
         # ---------- Backend (Go) ----------
         pm2 delete ${APP_NAME}-api-$TARGET 2>/dev/null || true
         cp server/app $BASE/api/app
+        rm -f $BASE/api/.env
         sed -e 's/\\r$//' -e '1s/^\\xEF\\xBB\\xBF//' "$ENV_FILE" > $BASE/api/.env
         chmod 600 $BASE/api/.env
         (

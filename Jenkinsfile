@@ -41,22 +41,33 @@ pipeline {
     }
 
     stage('Deploy QA') {
-      when { branch 'qa' }
+      when { branch 'develop' }
       steps { script { deploy('qa', '3002', '3102', 'env-qa') } }
     }
 
-    stage('Aprobación PRODUCCIÓN') {
-      when { branch 'main' }
+    stage('Validación QA') {
+      when { branch 'develop' }
       steps {
-        timeout(time: 30, unit: 'MINUTES') {
+        sh '''
+          curl -fs http://localhost:3002/api/health
+          curl -fs -o /dev/null http://localhost:3102
+          echo "QA validado"
+        '''
+      }
+    }
+
+    stage('Aprobación PRODUCCIÓN') {
+      when { branch 'develop' }
+      steps {
+        timeout(time: 2, unit: 'HOURS') {
           input message: '¿Aprobar despliegue a PRODUCCIÓN?', ok: 'Desplegar',
-                submitter: 'prod1,Yayir'
+                submitter: 'prod1,tu_admin'
         }
       }
     }
 
     stage('Deploy PROD') {
-      when { branch 'main' }
+      when { branch 'develop' }
       steps { script { deploy('prod', '3003', '3103', 'env-prod') } }
     }
   }

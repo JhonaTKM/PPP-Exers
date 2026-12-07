@@ -49,7 +49,7 @@ export default function LoginScreen({ onLoginSuccess, onRegister }) {
         <BrainLogo size="small" />
 
         {/* stylized title */}
-        <Text style={styles.title}>Iniciar Sesion</Text>
+        <Text style={styles.title}>67</Text>
 
         <View style={styles.formContainer}>
           {/* User Input */}

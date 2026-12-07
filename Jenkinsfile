@@ -119,6 +119,7 @@ def deploy(String target, String apiPort, String webPort, String credId) {
         chmod 600 $BASE/api/.env
         (
           cd $BASE/api
+          set +x
           set -a; . ./.env; set +a
           pm2 start ./app --name ${APP_NAME}-api-$TARGET --interpreter none
         )

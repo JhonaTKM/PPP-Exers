@@ -3,7 +3,7 @@ pipeline {
 
   environment {
     APP_NAME = 'exers'
-    VM_IP    = '192.168.18.17'     // IP de mi VM
+    VM_IP    = '192.168.18.17'
     PATH     = "/usr/local/go/bin:${env.PATH}"
     CI       = '1'
   }
@@ -83,7 +83,6 @@ pipeline {
       when { branch 'develop' }
       steps { script { deploy('prod', '3003', '3103', 'env-prod') } }
     }
-  }
 
     stage('Publicar en rama main') {
       when { branch 'develop' }
@@ -97,6 +96,7 @@ pipeline {
         }
       }
     }
+  }
 
   post {
     success { echo "Pipeline exitoso (${env.BRANCH_NAME})" }

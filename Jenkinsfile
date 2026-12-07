@@ -56,12 +56,25 @@ pipeline {
       }
     }
 
+    stage('Publicar en rama qa') {
+      when { branch 'develop' }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'github-token',
+                         usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+          sh '''
+            REPO=$(git config --get remote.origin.url)
+            git push "https://${GH_USER}:${GH_TOKEN}@${REPO#https://}" HEAD:refs/heads/qa
+          '''
+        }
+      }
+    }
+
     stage('Aprobación PRODUCCIÓN') {
       when { branch 'develop' }
       steps {
         timeout(time: 2, unit: 'HOURS') {
           input message: '¿Aprobar despliegue a PRODUCCIÓN?', ok: 'Desplegar',
-                submitter: 'prod1,tu_admin'
+                submitter: 'prod1,Yayir'
         }
       }
     }
@@ -71,6 +84,19 @@ pipeline {
       steps { script { deploy('prod', '3003', '3103', 'env-prod') } }
     }
   }
+
+    stage('Publicar en rama main') {
+      when { branch 'develop' }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'github-token',
+                         usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+          sh '''
+            REPO=$(git config --get remote.origin.url)
+            git push "https://${GH_USER}:${GH_TOKEN}@${REPO#https://}" HEAD:refs/heads/main
+          '''
+        }
+      }
+    }
 
   post {
     success { echo "Pipeline exitoso (${env.BRANCH_NAME})" }
